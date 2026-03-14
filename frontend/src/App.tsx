@@ -171,34 +171,97 @@ function App() {
     }
   };
 
+  // Color palette matching Navbar's getColorHex
+  const getColorHex = (colorNum: number): string => {
+    const colors = [
+      '#ef4444', // red
+      '#22c55e', // green
+      '#3b82f6', // blue
+      '#f59e0b', // amber
+      '#8b5cf6', // violet
+      '#06b6d4', // cyan
+      '#ec4899', // pink
+      '#84cc16', // lime
+      '#f97316', // orange
+      '#6366f1', // indigo
+      '#14b8a6', // teal
+      '#a855f7', // purple
+      '#eab308', // yellow
+      '#64748b', // slate
+      '#f43f5e', // rose
+    ];
+    return colors[(colorNum - 1) % colors.length];
+  };
+
   const handleRunAlgorithm = async (
     algorithm: AlgorithmType,
     startVertex: string,
     endVertex: string | null
   ) => {
+    // Check if coloring or domination algorithm
+    const isColoring = ['ordered_coloring', 'packing_coloring', 'normal_coloring', 'b_coloring', 'domination', 'total_domination'].includes(algorithm);
+    
     try {
       const response = await graphApi.runAlgorithm({
         graph,
         algorithm,
-        start_vertex: startVertex,
+        start_vertex: startVertex || '',
         end_vertex: endVertex,
       });
       setAlgorithmResult(response.data);
       setSimulationStep(0);
-      setIsSimulating(true);
+      // Don't animate for coloring algorithms
+      setIsSimulating(!isColoring);
+      
+      // Apply coloring to graph nodes if it's a coloring algorithm
+      if (isColoring && response.data.colors) {
+        const colors = response.data.colors;
+        const updatedVertices = graph.vertices.map((v) => {
+          if (colors[v.id] !== undefined) {
+            return { ...v, color: getColorHex(colors[v.id]) };
+          }
+          return v;
+        });
+        setGraph({ ...graph, vertices: updatedVertices });
+      }
     } catch (error) {
       console.error('Failed to run algorithm:', error);
-      const visited: string[] = [startVertex];
-      const path: string[] = endVertex ? [startVertex, endVertex] : [startVertex];
-      setAlgorithmResult({
-        algorithm: algorithm.toUpperCase(),
-        status: endVertex ? 'Path found' : 'Traversal completed',
-        path: endVertex ? path : null,
-        visited,
-        distances: null,
-      });
-      setSimulationStep(0);
-      setIsSimulating(true);
+      if (isColoring) {
+        const algorithmNameMap: Record<AlgorithmType, string> = {
+          bfs: 'BFS',
+          dfs: 'DFS',
+          dijkstra: "Dijkstra's",
+          ordered_coloring: 'Ordered Coloring',
+          packing_coloring: 'Packing Coloring',
+          normal_coloring: 'Normal Coloring',
+          b_coloring: 'B-Coloring',
+          domination: 'Domination',
+          total_domination: 'Total Domination',
+        };
+        setAlgorithmResult({
+          algorithm: algorithmNameMap[algorithm],
+          status: 'Error',
+          path: null,
+          visited: null,
+          distances: null,
+          colors: null,
+          color_groups: null,
+          colors_used: null,
+        });
+        setIsSimulating(false);
+      } else {
+        const visited: string[] = [startVertex];
+        const path: string[] = endVertex ? [startVertex, endVertex] : [startVertex];
+        setAlgorithmResult({
+          algorithm: algorithm.toUpperCase(),
+          status: endVertex ? 'Path found' : 'Traversal completed',
+          path: endVertex ? path : null,
+          visited,
+          distances: null,
+        });
+        setSimulationStep(0);
+        setIsSimulating(true);
+      }
     }
   };
 
@@ -272,7 +335,7 @@ function App() {
             onNavigateToGraphs={handleNavigateToGraphs}
             isSimulating={isSimulating}
           />
-          <Box sx={{ flex: 1, position: 'relative', display: 'flex' }}>
+          <Box sx={{ flex: 1, position: 'relative', display: 'flex', overflow: 'hidden' }}>
             <GraphCanvas
               graph={graph}
               onGraphChange={handleGraphChange}

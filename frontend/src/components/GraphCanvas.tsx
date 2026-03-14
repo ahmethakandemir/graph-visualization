@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { Box } from '@mui/material';
-import { Stage, Layer, Circle, Line, Text, Group } from 'react-konva';
+import { Stage, Layer, Circle, Line, Text, Group, Shape } from 'react-konva';
 import { Vertex, Edge, Graph, AlgorithmResult } from '../types';
 
 interface GraphCanvasProps {
@@ -20,8 +20,8 @@ interface GraphCanvasProps {
 }
 
 const NODE_RADIUS = 20;
-const FRICTION = 0.92;
-const MIN_VELOCITY = 0.05;
+const FRICTION = 0.75;
+const MIN_VELOCITY = 0.15;
 
 const GraphCanvas: React.FC<GraphCanvasProps> = ({
   graph,
@@ -41,10 +41,15 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<any>(null);
   const [stageSize, setStageSize] = useState({ width: 800, height: 600 });
+  const [stageScale, setStageScale] = useState(1);
+  const [stagePosition, setStagePosition] = useState({ x: 0, y: 0 });
   const [mousePos, setMousePos] = useState({ x: 0, y: 0 });
   const dragHistoryRef = useRef<Record<string, Array<{ x: number; y: number; time: number }>>>({});
   const momentumRef = useRef<Record<string, { vx: number; vy: number }>>({});
   const animationRef = useRef<number | null>(null);
+  const isPanningRef = useRef(false);
+  const panStartRef = useRef<{ x: number; y: number } | null>(null);
+  const panMovedRef = useRef(false);
 
   const updateStageSize = useCallback(() => {
     if (!containerRef.current) return;
@@ -58,52 +63,46 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({
     return () => window.removeEventListener('resize', updateStageSize);
   }, [updateStageSize]);
 
-  const getEdgeAt = (x: number, y: number): Edge | null => {
-    for (const edge of graph.edges) {
-      const source = graph.vertices.find((v) => v.id === edge.source);
-      const target = graph.vertices.find((v) => v.id === edge.target);
-      if (!source || !target) continue;
 
-      const dist = pointToLineDistance(x, y, source.x, source.y, target.x, target.y);
-      if (dist < 10) return edge;
-    }
-    return null;
-  };
-
-  const pointToLineDistance = (
-    px: number,
-    py: number,
-    x1: number,
-    y1: number,
-    x2: number,
-    y2: number
-  ): number => {
-    const A = px - x1;
-    const B = py - y1;
-    const C = x2 - x1;
-    const D = y2 - y1;
-    const dot = A * C + B * D;
-    const lenSq = C * C + D * D;
-    let param = -1;
-    if (lenSq !== 0) param = dot / lenSq;
-    let xx, yy;
-    if (param < 0) {
-      xx = x1;
-      yy = y1;
-    } else if (param > 1) {
-      xx = x2;
-      yy = y2;
-    } else {
-      xx = x1 + param * C;
-      yy = y1 + param * D;
-    }
-    const dx = px - xx;
-    const dy = py - yy;
-    return Math.sqrt(dx * dx + dy * dy);
-  };
 
   const handleStageClick = (e: any) => {
     // Only handle left click (button 0)
+    if (e.evt.button !== 0) return;
+    
+    // Ignore click if it was part of a pan
+    if (panMovedRef.current) {
+      panMovedRef.current = false;
+      return;
+    }
+
+    const stage = e.target.getStage();
+    if (!stage) return;
+    const pointerPosition = stage.getPointerPosition();
+    if (!pointerPosition) return;
+
+    const relativePointer = {
+      x: (pointerPosition.x - stagePosition.x) / stageScale,
+      y: (pointerPosition.y - stagePosition.y) / stageScale,
+    };
+
+    if (e.target === stage) {
+      // Clicked on empty area
+      if (edgeStartVertex) {
+        // If in edge drawing mode, just stop edge drawing without creating vertex
+        onEdgeStartVertex(null);
+        onSelectVertex(null);
+        onSelectEdge(null);
+      } else {
+        // Not in edge drawing mode - create new vertex
+        onAddVertex(relativePointer.x, relativePointer.y);
+        onSelectEdge(null);
+        onEdgeStartVertex(null);
+      }
+    }
+  };
+
+  const handleStageMouseDown = (e: any) => {
+    // Only handle left click for panning
     if (e.evt.button !== 0) return;
     
     const stage = e.target.getStage();
@@ -111,20 +110,99 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({
     const pointerPosition = stage.getPointerPosition();
     if (!pointerPosition) return;
 
+    // Start panning if click on blank area
     if (e.target === stage) {
-      // Clicked on empty area - create new vertex
-      onAddVertex(pointerPosition.x, pointerPosition.y);
-      onSelectEdge(null);
-      onEdgeStartVertex(null);
+      isPanningRef.current = true;
+      panMovedRef.current = false;
+      panStartRef.current = { x: pointerPosition.x, y: pointerPosition.y };
+      stage.container().style.cursor = 'grabbing';
     }
+  };
+
+  const handleStageMouseMove = (e: any) => {
+    if (!isPanningRef.current || !panStartRef.current) return;
+
+    const stage = e.target.getStage();
+    if (!stage) return;
+    const pointerPosition = stage.getPointerPosition();
+    if (!pointerPosition) return;
+
+    const dx = pointerPosition.x - panStartRef.current.x;
+    const dy = pointerPosition.y - panStartRef.current.y;
+
+    if (Math.abs(dx) > 2 || Math.abs(dy) > 2) {
+      panMovedRef.current = true;
+    }
+
+    setStagePosition((prev) => ({ x: prev.x + dx, y: prev.y + dy }));
+    panStartRef.current = { x: pointerPosition.x, y: pointerPosition.y };
+  };
+
+  const handleStageMouseUp = (e: any) => {
+    if (!isPanningRef.current) return;
+    isPanningRef.current = false;
+    panStartRef.current = null;
+    const stage = e.target.getStage();
+    if (stage) {
+      stage.container().style.cursor = 'default';
+    }
+  };
+
+  const handleWheel = (e: any) => {
+    e.evt.preventDefault();
+    const stage = e.target.getStage();
+    if (!stage) return;
+
+    const pointer = stage.getPointerPosition();
+    if (!pointer) return;
+
+    const scaleBy = 1.05;
+    const direction = e.evt.deltaY > 0 ? -1 : 1;
+    const newScale = direction > 0 ? stageScale * scaleBy : stageScale / scaleBy;
+
+    const clampedScale = Math.max(0.2, Math.min(3, newScale));
+
+    const mousePointTo = {
+      x: (pointer.x - stagePosition.x) / stageScale,
+      y: (pointer.y - stagePosition.y) / stageScale,
+    };
+
+    const newPos = {
+      x: pointer.x - mousePointTo.x * clampedScale,
+      y: pointer.y - mousePointTo.y * clampedScale,
+    };
+
+    setStageScale(clampedScale);
+    setStagePosition(newPos);
   };
 
   const handleVertexClick = (vertex: Vertex, e: any) => {
     // Only handle left click
     if (e.evt.button !== 0) return;
     e.cancelBubble = true;
-    onSelectVertex(vertex);
-    onSelectEdge(null);
+
+    if (edgeStartVertex && edgeStartVertex.id !== vertex.id) {
+      // In edge drawing mode - create edge and stop edge drawing
+      const newEdge: Edge = {
+        id: crypto.randomUUID(),
+        source: edgeStartVertex.id,
+        target: vertex.id,
+        weight: 1,
+        color: '#666666',
+      };
+      onGraphChange({
+        ...graph,
+        edges: [...graph.edges, newEdge],
+      });
+      onEdgeStartVertex(null);
+      onSelectVertex(vertex);
+      onSelectEdge(null);
+    } else {
+      // Normal click - select vertex and stop edge drawing
+      onSelectVertex(vertex);
+      onSelectEdge(null);
+      onEdgeStartVertex(null);
+    }
   };
 
   const handleEdgeClick = (edge: Edge, e: any) => {
@@ -141,11 +219,15 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({
     e.cancelBubble = true;
 
     if (!vertex) {
+      // Right-click on empty space - stop edge drawing
       onEdgeStartVertex(null);
+      onSelectVertex(null);
+      onSelectEdge(null);
       return;
     }
 
     if (edgeStartVertex && edgeStartVertex.id !== vertex.id) {
+      // Already in edge drawing mode - create edge and CONTINUE drawing from new vertex
       const newEdge: Edge = {
         id: crypto.randomUUID(),
         source: edgeStartVertex.id,
@@ -157,9 +239,12 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({
         ...graph,
         edges: [...graph.edges, newEdge],
       });
-      onEdgeStartVertex(null);
+      // Continue edge drawing from the clicked vertex
+      onEdgeStartVertex(vertex);
       onSelectVertex(vertex);
+      onSelectEdge(null);
     } else {
+      // Start edge drawing from this vertex
       onEdgeStartVertex(vertex);
       onSelectVertex(vertex);
       onSelectEdge(null);
@@ -190,8 +275,9 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({
       const last = history[history.length - 1];
       const prev = history[history.length - 2];
       const dt = (last.time - prev.time) || 1;
-      const vx = (last.x - prev.x) / dt * 16;
-      const vy = (last.y - prev.y) / dt * 16;
+      // Speed up momentum by 3x
+      const vx = (last.x - prev.x) / dt * 16 * 3;
+      const vy = (last.y - prev.y) / dt * 16 * 3;
       momentumRef.current[vertex.id] = { vx, vy };
     }
   };
@@ -246,15 +332,17 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({
       const stage = stageRef.current;
       const handleMouseMove = (e: MouseEvent) => {
         const stageBox = stage.container().getBoundingClientRect();
+        const rawX = e.clientX - stageBox.left;
+        const rawY = e.clientY - stageBox.top;
         setMousePos({ 
-          x: e.clientX - stageBox.left,
-          y: e.clientY - stageBox.top 
+          x: (rawX - stagePosition.x) / stageScale,
+          y: (rawY - stagePosition.y) / stageScale,
         });
       };
       window.addEventListener('mousemove', handleMouseMove);
       return () => window.removeEventListener('mousemove', handleMouseMove);
     }
-  }, [edgeStartVertex]);
+  }, [edgeStartVertex, stagePosition.x, stagePosition.y, stageScale]);
 
   const highlightedVertices = new Set<string>();
   const highlightedEdges = new Set<string>();
@@ -277,13 +365,102 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({
     }
   }
 
+  const getParallelEdges = (edge: Edge) => {
+    const nodePair = [edge.source, edge.target].sort().join('-');
+    return graph.edges.filter((e) => {
+      const ePair = [e.source, e.target].sort().join('-');
+      return ePair === nodePair;
+    });
+  };
+
+  const getEdgeOffset = (edge: Edge) => {
+    const parallelEdges = getParallelEdges(edge);
+    const edgeIndex = parallelEdges.findIndex((e) => e.id === edge.id);
+    const numEdges = parallelEdges.length;
+
+    if (numEdges <= 1) {
+      return { offset: 0, index: edgeIndex, count: numEdges };
+    }
+
+    let offsetIndex: number;
+    if (numEdges % 2 === 0) {
+      // Example: 4 edges -> offsets: -1.5, -0.5, 0.5, 1.5 (skip zero)
+      offsetIndex = edgeIndex - (numEdges - 1) / 2;
+    } else {
+      // Example: 3 edges -> offsets: -1, 0, 1
+      offsetIndex = edgeIndex - (numEdges - 1) / 2;
+    }
+
+    return { offset: offsetIndex * 25, index: edgeIndex, count: numEdges };
+  };
+
+  // Helper function to get curved edge points
+  const getEdgePoints = (edge: Edge, source: { x: number; y: number }, target: { x: number; y: number }) => {
+    const { offset, count } = getEdgeOffset(edge);
+
+    if (count <= 1) {
+      // Single edge - draw straight line
+      return [source.x, source.y, target.x, target.y];
+    }
+
+    // Multiple edges - draw curved lines using cubic bezier
+    const midX = (source.x + target.x) / 2;
+    const midY = (source.y + target.y) / 2;
+    
+    // Calculate perpendicular offset
+    const dx = target.x - source.x;
+    const dy = target.y - source.y;
+    const length = Math.sqrt(dx * dx + dy * dy) || 1;
+    
+    // Normalize and rotate 90 degrees for perpendicular
+    const perpX = -dy / length;
+    const perpY = dx / length;
+    
+    // Control point for curve (offset perpendicular to line)
+    const controlX = midX + perpX * offset;
+    const controlY = midY + perpY * offset;
+    
+    // Return points for cubic bezier: start, cp1, cp2, end
+    // Using same control point for both to create quadratic-like curve
+    return [source.x, source.y, controlX, controlY, controlX, controlY, target.x, target.y];
+  };
+
+  // Helper function to get text position for curved edges
+  const getEdgeTextPosition = (edge: Edge, source: { x: number; y: number }, target: { x: number; y: number }) => {
+    const { offset, count } = getEdgeOffset(edge);
+    const midX = (source.x + target.x) / 2;
+    const midY = (source.y + target.y) / 2;
+
+    if (count <= 1) {
+      return { x: midX - 10, y: midY - 8 };
+    }
+
+    const dx = target.x - source.x;
+    const dy = target.y - source.y;
+    const length = Math.sqrt(dx * dx + dy * dy) || 1;
+    
+    const perpX = -dy / length;
+    const perpY = dx / length;
+    
+    return { x: midX + perpX * offset - 10, y: midY + perpY * offset - 8 };
+  };
+
   return (
     <Box ref={containerRef} sx={{ flex: 1, position: 'relative', overflow: 'hidden', width: '100%', height: '100%' }}>
       <Stage
         ref={stageRef}
         width={stageSize.width}
         height={stageSize.height}
+        x={stagePosition.x}
+        y={stagePosition.y}
+        scaleX={stageScale}
+        scaleY={stageScale}
         onClick={handleStageClick}
+        onMouseDown={handleStageMouseDown}
+        onMouseMove={handleStageMouseMove}
+        onMouseUp={handleStageMouseUp}
+        onMouseLeave={handleStageMouseUp}
+        onWheel={handleWheel}
         onContextMenu={(e) => e.evt.preventDefault()}
       >
         <Layer>
@@ -292,24 +469,47 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({
             const target = graph.vertices.find((v) => v.id === edge.target);
             if (!source || !target) return null;
 
-            const midX = (source.x + target.x) / 2;
-            const midY = (source.y + target.y) / 2;
             const isHighlighted = highlightedEdges.has(edge.id);
             const isSelected = edge.id === selectedEdge?.id;
+            const points = getEdgePoints(edge, source, target);
+            const textPos = getEdgeTextPosition(edge, source, target);
+            const isCurved = points.length > 4;
+
+            const edgeStroke = isHighlighted ? '#ff5722' : edge.color;
+            const edgeStrokeWidth = isSelected ? 4 : isHighlighted ? 4 : 2;
+            const edgeHitStroke = 20;
 
             return (
               <Group key={edge.id}>
                 <Line
-                  points={[source.x, source.y, target.x, target.y]}
-                  stroke={isHighlighted ? '#ff5722' : edge.color}
-                  strokeWidth={isSelected ? 4 : isHighlighted ? 4 : 2}
-                  hitStrokeWidth={20}
+                  points={points}
+                  stroke={edgeStroke}
+                  strokeWidth={edgeStrokeWidth}
+                  hitStrokeWidth={edgeHitStroke}
+                  bezier={isCurved}
+                  onClick={(e) => handleEdgeClick(edge, e)}
+                />
+                <Shape
+                  sceneFunc={(context, shape) => {
+                    context.beginPath();
+                    if (isCurved) {
+                      const [sx, sy, cp1x, cp1y, cp2x, cp2y, ex, ey] = points;
+                      context.moveTo(sx, sy);
+                      context.bezierCurveTo(cp1x, cp1y, cp2x, cp2y, ex, ey);
+                    } else {
+                      context.moveTo(points[0], points[1]);
+                      context.lineTo(points[2], points[3]);
+                    }
+                    context.strokeShape(shape);
+                  }}
+                  stroke="rgba(0,0,0,0)"
+                  strokeWidth={edgeHitStroke}
                   onClick={(e) => handleEdgeClick(edge, e)}
                 />
                 {showWeights && (
                   <Text
-                    x={midX - 10}
-                    y={midY - 8}
+                    x={textPos.x}
+                    y={textPos.y}
                     text={edge.weight.toString()}
                     fontSize={12}
                     fill="rgb(11, 23, 36)"

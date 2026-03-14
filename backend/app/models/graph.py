@@ -30,6 +30,12 @@ class AlgorithmType(str, Enum):
     BFS = "bfs"
     DFS = "dfs"
     DIJKSTRA = "dijkstra"
+    ORDERED_COLORING = "ordered_coloring"
+    PACKING_COLORING = "packing_coloring"
+    NORMAL_COLORING = "normal_coloring"
+    B_COLORING = "b_coloring"
+    DOMINATION = "domination"
+    TOTAL_DOMINATION = "total_domination"
 
 
 class AlgorithmRequest(BaseModel):
@@ -44,4 +50,7 @@ class AlgorithmResult(BaseModel):
     status: str
     path: Optional[List[str]] = None
     visited: Optional[List[str]] = None
-    distances: Optional[Dict[str, float]] = None
+    distances: Optional[Dict[str, Optional[float]]] = None
+    colors: Optional[Dict[str, int]] = None
+    color_groups: Optional[Dict[str, List[str]]] = None
+    colors_used: Optional[int] = None

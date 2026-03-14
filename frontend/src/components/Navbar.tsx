@@ -74,6 +74,11 @@ const Navbar: React.FC<NavbarProps> = ({
   };
 
   const handleRunSimulation = () => {
+    // Coloring and domination algorithms don't require start/end vertices
+    if (['ordered_coloring', 'packing_coloring', 'normal_coloring', 'b_coloring', 'domination', 'total_domination'].includes(algorithm)) {
+      onRunAlgorithm(algorithm, startVertex || '', null);
+      return;
+    }
     if (!startVertex) return;
     onRunAlgorithm(
       algorithm,
@@ -90,9 +95,47 @@ const Navbar: React.FC<NavbarProps> = ({
         return 'DFS';
       case 'dijkstra':
         return "Dijkstra's";
+      case 'ordered_coloring':
+        return 'Ordered Coloring';
+      case 'packing_coloring':
+        return 'Packing Coloring';
+      case 'normal_coloring':
+        return 'Normal Coloring';
+      case 'b_coloring':
+        return 'B-Coloring';
+      case 'domination':
+        return 'Domination';
+      case 'total_domination':
+        return 'Total Domination';
       default:
         return algo.toUpperCase();
     }
+  };
+
+  const isColoringAlgorithm = (algo: string) => {
+    return algo.toLowerCase().includes('color') || algo.toLowerCase().includes('domination');
+  };
+
+  const getColorHex = (colorNum: number): string => {
+    // Generate a distinct color for each color number
+    const colors = [
+      '#ef4444', // red
+      '#22c55e', // green
+      '#3b82f6', // blue
+      '#f59e0b', // amber
+      '#8b5cf6', // violet
+      '#06b6d4', // cyan
+      '#ec4899', // pink
+      '#84cc16', // lime
+      '#f97316', // orange
+      '#6366f1', // indigo
+      '#14b8a6', // teal
+      '#a855f7', // purple
+      '#eab308', // yellow
+      '#64748b', // slate
+      '#f43f5e', // rose
+    ];
+    return colors[(colorNum - 1) % colors.length];
   };
 
   return (
@@ -181,6 +224,12 @@ const Navbar: React.FC<NavbarProps> = ({
           <MenuItem value="bfs">BFS (Breadth-First Search)</MenuItem>
           <MenuItem value="dfs">DFS (Depth-First Search)</MenuItem>
           <MenuItem value="dijkstra">Dijkstra&apos;s Shortest Path</MenuItem>
+          <MenuItem value="ordered_coloring">Ordered Coloring</MenuItem>
+          <MenuItem value="packing_coloring">Packing Coloring</MenuItem>
+          <MenuItem value="normal_coloring">Normal Coloring</MenuItem>
+          <MenuItem value="b_coloring">B-Coloring</MenuItem>
+          <MenuItem value="domination">Domination</MenuItem>
+          <MenuItem value="total_domination">Total Domination</MenuItem>
         </Select>
       </FormControl>
 
@@ -248,46 +297,50 @@ const Navbar: React.FC<NavbarProps> = ({
         </ToggleButtonGroup>
       </Box>
 
-      {/* Start and End Vertex */}
-      <FormControl fullWidth size="small">
-        <InputLabel sx={{ color: 'rgba(11, 23, 36, 0.6)' }}>Start Vertex</InputLabel>
-        <Select
-          value={startVertex}
-          label="Start Vertex"
-          onChange={(e) => setStartVertex(e.target.value)}
-          sx={{ color: 'rgb(11, 23, 36)' }}
-        >
-          {graph.vertices.map((v) => (
-            <MenuItem key={v.id} value={v.id}>
-              {v.label}
-            </MenuItem>
-          ))}
-        </Select>
-      </FormControl>
+      {/* Start and End Vertex - hidden for coloring algorithms */}
+      {!isColoringAlgorithm(algorithm) && (
+        <>
+          <FormControl fullWidth size="small">
+            <InputLabel sx={{ color: 'rgba(11, 23, 36, 0.6)' }}>Start Vertex</InputLabel>
+            <Select
+              value={startVertex}
+              label="Start Vertex"
+              onChange={(e) => setStartVertex(e.target.value)}
+              sx={{ color: 'rgb(11, 23, 36)' }}
+            >
+              {graph.vertices.map((v) => (
+                <MenuItem key={v.id} value={v.id}>
+                  {v.label}
+                </MenuItem>
+              ))}
+            </Select>
+          </FormControl>
 
-      <FormControl fullWidth size="small">
-        <InputLabel sx={{ color: 'rgba(11, 23, 36, 0.6)' }}>End Vertex (Optional)</InputLabel>
-        <Select
-          value={endVertex}
-          label="End Vertex (Optional)"
-          onChange={(e) => setEndVertex(e.target.value)}
-          sx={{ color: 'rgb(11, 23, 36)' }}
-        >
-          <MenuItem value="">
-            <em>None</em>
-          </MenuItem>
-          {graph.vertices.map((v) => (
-            <MenuItem key={v.id} value={v.id}>
-              {v.label}
-            </MenuItem>
-          ))}
-        </Select>
-      </FormControl>
+          <FormControl fullWidth size="small">
+            <InputLabel sx={{ color: 'rgba(11, 23, 36, 0.6)' }}>End Vertex (Optional)</InputLabel>
+            <Select
+              value={endVertex}
+              label="End Vertex (Optional)"
+              onChange={(e) => setEndVertex(e.target.value)}
+              sx={{ color: 'rgb(11, 23, 36)' }}
+            >
+              <MenuItem value="">
+                <em>None</em>
+              </MenuItem>
+              {graph.vertices.map((v) => (
+                <MenuItem key={v.id} value={v.id}>
+                  {v.label}
+                </MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+        </>
+      )}
 
       <Button
         variant="contained"
         onClick={handleRunSimulation}
-        disabled={!startVertex}
+        disabled={(!startVertex && !isColoringAlgorithm(algorithm)) || (isColoringAlgorithm(algorithm) && graph.vertices.length === 0)}
         fullWidth
         sx={{
           background: isSimulating
@@ -343,7 +396,8 @@ const Navbar: React.FC<NavbarProps> = ({
                 sx={{ mt: 0.5, color: 'rgb(11, 23, 36)' }}
               />
             </Box>
-            {algorithmResult.path && algorithmResult.path.length > 0 && (
+            {/* Path display for BFS, DFS, Dijkstra */}
+            {!isColoringAlgorithm(algorithmResult.algorithm) && algorithmResult.path && algorithmResult.path.length > 0 && (
               <Box>
                 <Typography variant="caption" sx={{ color: 'rgba(11, 23, 36, 0.6)' }}>
                   Path
@@ -368,6 +422,69 @@ const Navbar: React.FC<NavbarProps> = ({
                       </React.Fragment>
                     );
                   })}
+                </Box>
+              </Box>
+            )}
+            {/* Unreachable warning for Dijkstra */}
+            {!isColoringAlgorithm(algorithmResult.algorithm) && algorithmResult.distances && algorithmResult.path === null && algorithmResult.status === 'Path not found' && (
+              <Box>
+                <Typography variant="caption" sx={{ color: 'rgba(11, 23, 36, 0.6)' }}>
+                  Unreachable Nodes
+                </Typography>
+                <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, mt: 0.5 }}>
+                  {Object.entries(algorithmResult.distances)
+                    .filter(([_, dist]) => dist === null)
+                    .map(([vertexId]) => {
+                      const vertex = graph.vertices.find((v) => v.id === vertexId);
+                      return (
+                        <Chip
+                          key={vertexId}
+                          label={vertex?.label || vertexId}
+                          size="small"
+                          color="warning"
+                          variant="outlined"
+                          sx={{ color: 'rgb(11, 23, 36)' }}
+                        />
+                      );
+                    })}
+                </Box>
+              </Box>
+            )}
+            {/* Color results for coloring algorithms */}
+            {isColoringAlgorithm(algorithmResult.algorithm) && algorithmResult.colors_used !== null && (
+              <Box>
+                <Typography variant="caption" sx={{ color: 'rgba(11, 23, 36, 0.6)' }}>
+                  Colors Used
+                </Typography>
+                <Typography variant="body1" sx={{ color: 'rgb(11, 23, 36)', fontWeight: 'bold', mb: 1 }}>
+                  {algorithmResult.colors_used}
+                </Typography>
+                <Typography variant="caption" sx={{ color: 'rgba(11, 23, 36, 0.6)' }}>
+                  Color → Nodes
+                </Typography>
+                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, mt: 0.5 }}>
+                  {algorithmResult.color_groups && Object.entries(algorithmResult.color_groups)
+                    .sort(([a], [b]) => parseInt(a) - parseInt(b))
+                    .map(([color, nodes]) => {
+                      const colorHex = getColorHex(parseInt(color));
+                      return (
+                        <Box key={color} sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                          <Box
+                            sx={{
+                              width: 20,
+                              height: 20,
+                              borderRadius: 1,
+                              backgroundColor: colorHex,
+                              border: '1px solid #666',
+                              flexShrink: 0,
+                            }}
+                          />
+                          <Typography variant="body2" sx={{ color: 'rgb(11, 23, 36)' }}>
+                            {nodes.join(', ')}
+                          </Typography>
+                        </Box>
+                      );
+                    })}
                 </Box>
               </Box>
             )}

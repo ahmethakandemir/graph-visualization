@@ -141,10 +141,12 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({
   return (
     <>
       <Drawer
-        variant="persistent"
+        variant="temporary"
         anchor="right"
         open={open}
         onClose={onClose}
+        ModalProps={{ keepMounted: true }}
+        hideBackdrop
         sx={{
           width: drawerWidth,
           flexShrink: 0,
@@ -169,7 +171,7 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({
         {edgeStartVertex && !selectedVertex && !selectedEdge && (
           <Box>
             <Typography variant="body2" sx={{ mb: 2, color: 'rgba(11, 23, 36, 0.7)' }}>
-              Edge creation mode active. Right-click another vertex to create an edge.
+              Edge creation mode active. Right-click another vertex to create edge and continue. Left-click another vertex to create edge and stop.
             </Typography>
             <Paper sx={{ p: 2, mb: 2, bgcolor: 'success.light', color: 'success.contrastText' }}>
               <Typography variant="body2">
